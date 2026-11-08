@@ -212,7 +212,6 @@
                 full_name: userProfileObj.full_name || userProfileObj.email
             };
 
-            // Oturumu localStorage içine kaydet (Sayfa yenilendiğinde oturum düşmez!)
             try {
                 localStorage.setItem('elita_active_session', JSON.stringify(userProfileObj));
             } catch (e) {}
@@ -237,7 +236,6 @@
             window.currentReviewTalepId = null;
             window.currentEditingRevisionId = null;
 
-            // Aktif oturumu sil ve giriş kutularını temizle
             try {
                 localStorage.removeItem('elita_active_session');
             } catch (e) {}
@@ -394,7 +392,7 @@
                 <div class="input-group mb-2.5">
                     <label>Araç Tipi</label>
                     <select id="vehicleType" onchange="window.onVehicleChange()">
-                        <option value="TIR">TIR Dorse (13600 x 2420 x 2600 mm)</option>
+                        <option value="TIR">TIR Dorse (13600 x 2420 x 2600 mm — Tonaj Sınırsız)</option>
                         <option value="40HC">40' High Cube (12015 x 2345 x 2690 mm)</option>
                         <option value="40DC">40' Standart DC (12015 x 2345 x 2385 mm)</option>
                         <option value="20DC" selected>20' Standart DC (5890 x 2345 x 2385 mm)</option>
@@ -404,7 +402,7 @@
                 <div class="grid grid-cols-2 gap-2 mb-2.5">
                     <div class="input-group">
                         <label>Maks Tonaj (kg)</label>
-                        <input type="number" id="maxWgt" value="27800" max="27800" class="font-bold text-slate-800" oninput="if(this.value > 27800) this.value = 27800; window.autoSyncSingleTargetCapacity(); window.debouncedRunEngine();">
+                        <input type="number" id="maxWgt" value="27800" min="1000" class="font-bold text-slate-800" oninput="window.autoSyncSingleTargetCapacity(); window.debouncedRunEngine();">
                     </div>
                     <div class="input-group">
                         <label>Yük Stratejisi</label>
@@ -488,7 +486,7 @@
                     <button type="button" onclick="window.addNewMixedRow()" class="w-full bg-slate-100 text-slate-700 text-xs font-bold py-2 rounded-xl border border-slate-200 hover:bg-slate-200/80 cursor-pointer">+ Yeni Satır Ekle</button>
                 </div>
                 
-                <!-- TAŞIMA TABANI VE PALET SEÇENEKLERİ -->
+                <!-- TAŞIMA TABANI, PALET TİPİ VE TAŞMA PAYI (OVERHANG) -->
                 <div class="section-header">Taşıma Modu & Palet Tipi</div>
                 <div class="input-group mb-2.5">
                     <select id="baseType" onchange="window.onBaseTypeChange()">
@@ -498,6 +496,22 @@
                         <option value="special_97_115">97x115 Palet (970 x 1150 mm - Ahşap Yükseklik 144 mm)</option>
                         <option value="slipsheet">Slipsheet (1000 x 1200 mm - Levha ~5 mm)</option>
                     </select>
+                </div>
+
+                <!-- 📏 YENİ: PALET KENAR TAŞMA PAYI (OVERHANG TOLERANCE) -->
+                <div id="overhangControlGroup" class="input-group mb-2.5 p-2.5 bg-amber-50/70 border border-amber-200 rounded-xl hidden">
+                    <label class="!text-amber-900">
+                        <span>📏 Palet Kenar Taşma Payı (Overhang)</span>
+                        <span class="text-[9px] bg-amber-200/80 text-amber-950 px-1.5 py-0.2 rounded font-bold">Her Kenar</span>
+                    </label>
+                    <select id="palletOverhang" class="font-bold text-amber-950 bg-white border-amber-300" onchange="window.onOverhangChange()">
+                        <option value="0" selected>0 mm (Sıfır Taşma — Tam Palet Sınırı)</option>
+                        <option value="5">+5 mm / Kenar (+10 mm Toplam — Kavanoz/Teneke)</option>
+                        <option value="10">+10 mm / Kenar (+20 mm Toplam — Teneke Maks.)</option>
+                        <option value="15">+15 mm / Kenar (+30 mm Toplam — PET Koli Standart)</option>
+                        <option value="20">+20 mm / Kenar (+40 mm Toplam — PET Koli Maks.)</option>
+                    </select>
+                    <span class="text-[9px] text-amber-700 mt-1 block">PET kolilerde +15/20 mm, teneke ve kavanozlarda maks +5/10 mm önerilir.</span>
                 </div>
 
                 <!-- GÜVENLİK KISITLARI -->
@@ -587,7 +601,10 @@
                             <p class="text-[10px] text-slate-500" id="singlePalletSubtitle">Seçilen SKU için 1 adet palet üzerindeki optimum kat ve istif planı</p>
                         </div>
                     </div>
-                    <span id="singlePalletEfficiencyBadge" class="bg-amber-50 text-amber-800 border border-amber-200 font-mono font-bold text-[10px] px-2.5 py-1 rounded-full">Taban Verimi: %0</span>
+                    <div class="flex items-center gap-1.5 flex-wrap">
+                        <span id="singlePalletOverhangBadge" class="bg-slate-100 text-slate-700 border border-slate-300 font-mono font-bold text-[10px] px-2.5 py-1 rounded-full">Taşma: 0 mm</span>
+                        <span id="singlePalletEfficiencyBadge" class="bg-amber-50 text-amber-800 border border-amber-200 font-mono font-bold text-[10px] px-2.5 py-1 rounded-full">Taban Verimi: %0</span>
+                    </div>
                 </div>
 
                 <div class="grid grid-cols-1 lg:grid-cols-12 gap-3 items-center">
@@ -793,10 +810,11 @@
     </div>
 </div>
 
-<!-- ⚡ BÖLÜM 2: 3B SİMÜLASYON, PALET ŞEMASI, AKILLI DANIŞMAN VE SATIŞ↔LOJİSTİK İLETİŞİM MOTORU -->
+<!-- ⚡ BÖLÜM 2: 3B SİMÜLASYON, TAŞMA PAYLI PALET ŞEMASI, AKILLI DANIŞMAN VE SATIŞ↔LOJİSTİK İLETİŞİM MOTORU -->
 <script>
+    // TIR 25 Ton sınırı kaldırıldı (100.000 kg = Hacim Odaklı Serbest Tonaj)
     window.VEHICLE_SPECS = {
-        'TIR':  { name: 'TIR Dorse', L: 13600, W: 2420, H: 2600, maxWgt: 25000, doorH: 2550, isContainer: false },
+        'TIR':  { name: 'TIR Dorse', L: 13600, W: 2420, H: 2600, maxWgt: 100000, doorH: 2550, isContainer: false },
         '40HC': { name: "40' High Cube", L: 12015, W: 2345, H: 2690, maxWgt: 27800, doorH: 2585, isContainer: true },
         '40DC': { name: "40' Standart DC", L: 12015, W: 2345, H: 2385, maxWgt: 27800, doorH: 2280, isContainer: true },
         '20DC': { name: "20' Standart DC", L: 5890,  W: 2345, H: 2385, maxWgt: 27800, doorH: 2280, isContainer: true }
@@ -872,6 +890,12 @@
     window.closeModal = function(id) { var el = document.getElementById(id); if (el) el.classList.add('hidden'); };
     window.closeDashboard = function() { window.closeModal('adminDashboardModal'); };
     window.openSkuManager = function() { window.openModal('skuManagerModal'); window.renderSkuManagerList(); };
+
+    window.getCurrentOverhang = function() {
+        var baseType = (document.getElementById('baseType') && document.getElementById('baseType').value) || 'floor';
+        if (baseType === 'floor') return 0;
+        return parseInt(document.getElementById('palletOverhang') && document.getElementById('palletOverhang').value) || 0;
+    };
 
     window.getDispatchRequests = function() {
         try {
@@ -1016,6 +1040,7 @@
         var vSpec = window.VEHICLE_SPECS[vType] || window.VEHICLE_SPECS['20DC'];
         var baseType = (document.getElementById('baseType') && document.getElementById('baseType').value) || 'floor';
         var baseSpec = window.BASE_SPECS[baseType] || window.BASE_SPECS['floor'];
+        var overhangVal = window.getCurrentOverhang();
         var curTitle = (document.getElementById('orderTitle') && document.getElementById('orderTitle').value.trim()) || ('Sipariş #' + Math.floor(1000 + Math.random() * 9000));
 
         var modalTitleInput = document.getElementById('modalOrderTitleInput');
@@ -1031,7 +1056,7 @@
         var sumBox = document.getElementById('salesSubmitSummaryBox');
         if (sumBox) {
             sumBox.innerHTML = '<div class="flex justify-between"><span>Araç & Filo:</span><strong>' + window.globalFleet.length + ' Adet ' + window.escapeHtml(vSpec.name) + '</strong></div>' +
-                '<div class="flex justify-between"><span>Taşıma Tabanı:</span><strong>' + window.escapeHtml(baseSpec.name) + '</strong></div>' +
+                '<div class="flex justify-between"><span>Taşıma Tabanı:</span><strong>' + window.escapeHtml(baseSpec.name) + (overhangVal > 0 ? (' (+' + overhangVal + 'mm Taşma)') : '') + '</strong></div>' +
                 '<div class="flex justify-between"><span>Toplam Yük:</span><strong class="text-emerald-700">' + totalBoxes.toLocaleString() + ' Koli (' + totalWgt.toFixed(1) + ' kg)</strong></div>' +
                 '<div class="flex justify-between"><span>Yükleme Tipi:</span><strong>' + (window.currentMode === 'single' ? 'Tekil SKU' : ('Karma Yük (' + window.mixedItemsState.length + ' Blok)')) + '</strong></div>';
         }
@@ -1048,6 +1073,7 @@
 
         var vType = (document.getElementById('vehicleType') && document.getElementById('vehicleType').value) || '20DC';
         var baseType = (document.getElementById('baseType') && document.getElementById('baseType').value) || 'floor';
+        var overhangVal = window.getCurrentOverhang();
         var loadStrategy = (document.getElementById('loadDistributionStrategy') && document.getElementById('loadDistributionStrategy').value) || 'spread';
         var rawSkuIdx = parseInt(document.getElementById('skuSelect') && document.getElementById('skuSelect').value);
         var singleSkuIdx = isNaN(rawSkuIdx) ? 5 : rawSkuIdx;
@@ -1074,6 +1100,7 @@
             currentMode: window.currentMode,
             vehicleType: vType,
             baseType: baseType,
+            palletOverhang: overhangVal,
             loadStrategy: loadStrategy,
             singleSkuIdx: singleSkuIdx,
             singleTargetBoxes: parseInt(document.getElementById('targetBoxes') && document.getElementById('targetBoxes').value) || totalBoxes,
@@ -1284,6 +1311,15 @@
         var baseEl = document.getElementById('baseType');
         if (baseEl && snap.baseType) baseEl.value = snap.baseType;
 
+        var ovhEl = document.getElementById('palletOverhang');
+        if (ovhEl && snap.palletOverhang !== undefined) ovhEl.value = String(snap.palletOverhang);
+
+        var ovhGroup = document.getElementById('overhangControlGroup');
+        if (ovhGroup) {
+            if ((snap.baseType || 'floor') === 'floor') ovhGroup.classList.add('hidden');
+            else ovhGroup.classList.remove('hidden');
+        }
+
         var stratEl = document.getElementById('loadDistributionStrategy');
         if (stratEl && snap.loadStrategy) stratEl.value = snap.loadStrategy;
 
@@ -1427,9 +1463,16 @@
         return { effL: effL, effW: effW, optFrontCurve: optFrontCurve };
     };
 
-    window.calculateSinglePalletLayout = function(sku, baseSpec, contH, doorH) {
+    // =========================================================================
+    // 🪵 TAŞMA PAYLI (OVERHANG) TEKİL PALET HESAPLAYICI VE ÇİZİM MOTORU
+    // =========================================================================
+    window.calculateSinglePalletLayout = function(sku, baseSpec, contH, doorH, overhangPerSide) {
         if (!sku || !baseSpec || !baseSpec.palletW) return null;
+        var ovh = (overhangPerSide !== undefined) ? overhangPerSide : window.getCurrentOverhang();
         var pW = baseSpec.palletW, pL = baseSpec.palletL;
+        var effPW = pW + (2 * ovh);
+        var effPL = pL + (2 * ovh);
+
         var bW = Math.max(1, sku.W), bL = Math.max(1, sku.L), bH = Math.max(1, sku.H), bWt = Math.max(0.01, sku.Wt);
         var netH = Math.max(bH, Math.min(contH, doorH) - baseSpec.baseH - 15);
         var maxLayers = Math.max(1, Math.min(sku.maxLayers || 8, Math.floor(netH / bH)));
@@ -1438,13 +1481,13 @@
         var orientations = [{ w1: bW, l1: bL, w2: bL, l2: bW }, { w1: bL, l1: bW, w2: bW, l2: bL }];
 
         orientations.forEach(function(ori) {
-            var maxA = Math.floor(pW / ori.w1);
+            var maxA = Math.floor(effPW / ori.w1);
             for (var a = 0; a <= maxA; a++) {
-                var remW = pW - (a * ori.w1);
+                var remW = effPW - (a * ori.w1);
                 var b = Math.floor(remW / ori.w2);
                 if (a === 0 && b === 0) continue;
-                var rowsA = a > 0 ? Math.floor(pL / ori.l1) : 0;
-                var rowsB = b > 0 ? Math.floor(pL / ori.l2) : 0;
+                var rowsA = a > 0 ? Math.floor(effPL / ori.l1) : 0;
+                var rowsB = b > 0 ? Math.floor(effPL / ori.l2) : 0;
                 var totalInLayer = (a * rowsA) + (b * rowsB);
 
                 if (totalInLayer > maxLayerBoxes) {
@@ -1461,15 +1504,26 @@
                             boxesCoords.push({ x: rB * ori.l2, y: offsetW + (cB * ori.w2), l: ori.l2, w: ori.w2, rotated: true });
                         }
                     }
+                    var usedL = boxesCoords.reduce(function(m, c) { return Math.max(m, c.x + c.l); }, 0) || pL;
+                    var usedW = boxesCoords.reduce(function(m, c) { return Math.max(m, c.y + c.w); }, 0) || pW;
+                    var actualOvhL = Math.max(0, (usedL - pL) / 2);
+                    var actualOvhW = Math.max(0, (usedW - pW) / 2);
+
                     bestLayout = {
                         palletW: pW, palletL: pL,
+                        usedW: usedW, usedL: usedL,
+                        footprintW: Math.max(pW, usedW),
+                        footprintL: Math.max(pL, usedL),
+                        actualOvhW: actualOvhW,
+                        actualOvhL: actualOvhL,
+                        allowedOvh: ovh,
                         colsA: a, rowsA: rowsA, colsB: b, rowsB: rowsB,
                         boxesPerLayer: totalInLayer,
                         layers: maxLayers,
                         boxesPerPallet: totalInLayer * maxLayers,
                         grossWeight: (totalInLayer * maxLayers * bWt) + baseSpec.tareWgt,
                         totalHeight: baseSpec.baseH + (maxLayers * bH),
-                        areaEfficiency: Math.min(100, Math.round(((totalInLayer * bW * bL) / (pW * pL)) * 100)),
+                        areaEfficiency: Math.round(((totalInLayer * bW * bL) / (pW * pL)) * 100),
                         boxesCoords: boxesCoords
                     };
                 }
@@ -1491,6 +1545,24 @@
         window.setElText('singlePalletSubtitle', sku.name + ' (' + sku.W + '×' + sku.L + '×' + sku.H + ' mm) için 1 palet üzerindeki simetrik kat ve istif planı');
         window.setElText('singlePalletEfficiencyBadge', 'Palet Taban Verimi: %' + palLayout.areaEfficiency);
 
+        var ovhBadge = document.getElementById('singlePalletOverhangBadge');
+        var isFragileSku = (sku.shape === 'round' || sku.name.toLowerCase().indexOf('kavanoz') !== -1);
+        var hasOverhang = (palLayout.actualOvhW > 0 || palLayout.actualOvhL > 0);
+        var riskyOverhang = isFragileSku && (palLayout.actualOvhW > 10 || palLayout.actualOvhL > 10);
+
+        if (ovhBadge) {
+            if (!hasOverhang) {
+                ovhBadge.textContent = 'Taşma Yok (Tam Palet İçi)';
+                ovhBadge.className = 'bg-emerald-50 text-emerald-800 border border-emerald-200 font-mono font-bold text-[10px] px-2.5 py-1 rounded-full';
+            } else if (riskyOverhang) {
+                ovhBadge.textContent = '⚠️ Taşma: En +' + palLayout.actualOvhW.toFixed(0) + 'mm / Boy +' + palLayout.actualOvhL.toFixed(0) + 'mm (Teneke/Kavanoz Sınır Aşımı!)';
+                ovhBadge.className = 'bg-rose-100 text-rose-800 border border-rose-300 font-mono font-bold text-[10px] px-2.5 py-1 rounded-full animate-pulse';
+            } else {
+                ovhBadge.textContent = '📏 Kenar Taşma: En +' + palLayout.actualOvhW.toFixed(0) + 'mm / Boy +' + palLayout.actualOvhL.toFixed(0) + 'mm';
+                ovhBadge.className = 'bg-sky-50 text-sky-800 border border-sky-200 font-mono font-bold text-[10px] px-2.5 py-1 rounded-full';
+            }
+        }
+
         window.setElText('palBoxesPerLayer', palLayout.boxesPerLayer + ' Koli / Kat');
         var formulaParts = [];
         if (palLayout.colsA > 0 && palLayout.rowsA > 0) formulaParts.push(palLayout.colsA + '×' + palLayout.rowsA + ' Düz');
@@ -1504,43 +1576,67 @@
 
         var noteEl = document.getElementById('palOrientationNote');
         if (noteEl) {
-            noteEl.innerHTML = '🚚 <strong>Araç İçi Palet Özeti:</strong> Bu araca toplam <strong>' + palletsInVehicle + ' adet ' + baseSpec.name + '</strong> yüklenir. (1 Palet = ' + palLayout.boxesPerLayer + ' koli/kat × ' + palLayout.layers + ' kat = <strong>' + palLayout.boxesPerPallet + ' koli</strong>).';
+            var ovhNote = hasOverhang
+                ? (' Palet dış izi taşma ile birlikte <strong>' + palLayout.footprintW + '×' + palLayout.footprintL + ' mm</strong> olarak hesaplanmıştır.')
+                : ' Koliler ahşap palet sınırları içinde tam ortalanmıştır.';
+            if (riskyOverhang) {
+                ovhNote += ' <span class="text-rose-700 font-bold">⚠️ Dikkat: Teneke ve kavanoz ürünlerde 10 mm üzeri taşma alt kat ezilmesine yol açabilir!</span>';
+            }
+            noteEl.innerHTML = '🚚 <strong>Araç İçi Palet Özeti:</strong> Bu araca toplam <strong>' + palletsInVehicle + ' adet ' + baseSpec.name + '</strong> yüklenir (1 Palet = <strong>' + palLayout.boxesPerPallet + ' koli</strong>).' + ovhNote;
         }
 
-        var usedL = palLayout.boxesCoords.reduce(function(m, c) { return Math.max(m, c.x + c.l); }, 0) || palLayout.palletL;
-        var usedW = palLayout.boxesCoords.reduce(function(m, c) { return Math.max(m, c.y + c.w); }, 0) || palLayout.palletW;
-        var offsetX = Math.max(0, (palLayout.palletL - usedL) / 2);
-        var offsetY = Math.max(0, (palLayout.palletW - usedW) / 2);
+        var usedL = palLayout.usedL, usedW = palLayout.usedW;
+        // Ahşap palet merkezine göre ofset (taşma varsa negatif olur, böylece kutular ahşabın dışına simetrik taşar)
+        var offsetX = (palLayout.palletL - usedL) / 2;
+        var offsetY = (palLayout.palletW - usedW) / 2;
 
+        // 1. 2B KUŞBAKIŞI PLAN (TAŞMA PAYI GÖRÜNÜR ŞEKİLDE ÖLÇEKLENİR)
         var topCanvas = document.getElementById('palletTopCanvas');
         if (topCanvas) {
             var tCtx = topCanvas.getContext('2d');
             tCtx.clearRect(0, 0, topCanvas.width, topCanvas.height);
-            var pad = 12;
-            var sc = Math.min((topCanvas.width - pad * 2) / palLayout.palletL, (topCanvas.height - pad * 2) / palLayout.palletW);
+            var pad = 14;
+            var boundL = Math.max(palLayout.palletL, usedL);
+            var boundW = Math.max(palLayout.palletW, usedW);
+            var sc = Math.min((topCanvas.width - pad * 2) / boundL, (topCanvas.height - pad * 2) / boundW);
+
             var ox = (topCanvas.width - palLayout.palletL * sc) / 2;
             var oy = (topCanvas.height - palLayout.palletW * sc) / 2;
 
+            // Ahşap palet tabanı
             tCtx.fillStyle = '#78350f';
             tCtx.fillRect(ox, oy, palLayout.palletL * sc, palLayout.palletW * sc);
             tCtx.strokeStyle = '#fbbf24'; tCtx.lineWidth = 1.5;
             tCtx.strokeRect(ox, oy, palLayout.palletL * sc, palLayout.palletW * sc);
 
+            // Kolileri çiz
             palLayout.boxesCoords.forEach(function(b) {
                 tCtx.fillStyle = b.rotated ? '#38bdf8' : '#0284c7';
                 tCtx.fillRect(ox + (b.x + offsetX) * sc + 1, oy + (b.y + offsetY) * sc + 1, b.l * sc - 2, b.w * sc - 2);
                 tCtx.strokeStyle = '#0f172a'; tCtx.lineWidth = 1;
                 tCtx.strokeRect(ox + (b.x + offsetX) * sc + 1, oy + (b.y + offsetY) * sc + 1, b.l * sc - 2, b.w * sc - 2);
             });
+
+            // Eğer taşma varsa ahşap palet sınırını kesikli sarı çizgiyle kolilerin üzerinde de belli et
+            if (hasOverhang) {
+                tCtx.save();
+                tCtx.setLineDash([3, 3]);
+                tCtx.strokeStyle = '#fde047';
+                tCtx.lineWidth = 1.2;
+                tCtx.strokeRect(ox, oy, palLayout.palletL * sc, palLayout.palletW * sc);
+                tCtx.restore();
+            }
         }
 
+        // 2. 3D TEKİL PALET İSTİFİ
         var isoCanvas = document.getElementById('pallet3DCanvas');
         if (isoCanvas) {
             var iCtx = isoCanvas.getContext('2d');
             iCtx.clearRect(0, 0, isoCanvas.width, isoCanvas.height);
             var cosA = Math.cos(0.523599), sinA = Math.sin(0.523599);
             var pL = palLayout.palletL, pW = palLayout.palletW, pH = palLayout.totalHeight;
-            var sc3 = Math.min((isoCanvas.width - 24) / ((pL + pW) * cosA), (isoCanvas.height - 24) / ((pL + pW) * sinA + pH));
+            var maxSpanL = Math.max(pL, usedL), maxSpanW = Math.max(pW, usedW);
+            var sc3 = Math.min((isoCanvas.width - 26) / ((maxSpanL + maxSpanW) * cosA), (isoCanvas.height - 26) / ((maxSpanL + maxSpanW) * sinA + pH));
 
             var bH = Math.max(25, baseSpec.baseH);
             var z0 = bH, z1 = bH + palLayout.layers * sku.H;
@@ -1619,14 +1715,18 @@
         var baseSpec = window.BASE_SPECS[baseType];
         var placedItems = [], totalWgt = 0, totalBoxes = 0, totalPallets = 0;
         var currentX = optFrontCurve ? 100 : 0;
-        var pW = baseSpec.palletW, pL = baseSpec.palletL;
+        var ovh = window.getCurrentOverhang();
 
         for (var qIdx = 0; qIdx < queue.length; qIdx++) {
             var item = queue[qIdx];
             if (item.remaining <= 0 || currentX >= effContL || totalWgt >= maxWgt) continue;
             var sku = item.sku;
-            var palLayout = window.calculateSinglePalletLayout(sku, baseSpec, contH, doorH);
+            var palLayout = window.calculateSinglePalletLayout(sku, baseSpec, contH, doorH, ovh);
             if (!palLayout || palLayout.boxesPerPallet <= 0) continue;
+
+            // Taşma payı dahil gerçek palet dış izi (konteyner duvarlarına çarpmaması için)
+            var pW = palLayout.footprintW;
+            var pL = palLayout.footprintL;
 
             var cols1 = Math.floor(effContW / pW), rows1 = Math.floor((effContL - currentX) / pL);
             var cols2 = Math.floor(effContW / pL), rows2 = Math.floor((effContL - currentX) / pW);
@@ -1650,7 +1750,7 @@
                     placedItems.push({
                         id: sku.name, stripTag: 'PALET', isPallet: true,
                         x: currentX, y: startY + (c * useW), z: baseSpec.baseH,
-                        l: useL - 20, w: useW - 20, h: actualLayers * sku.H,
+                        l: useL - 15, w: useW - 15, h: actualLayers * sku.H,
                         boxes: boxesOnThisPallet, wgt: palWgt, color: item.color,
                         cols: Math.max(1, palLayout.colsA + palLayout.colsB), rows: 1, layers: actualLayers,
                         singleBoxL: sku.L, singleBoxW: sku.W, singleBoxH: sku.H
@@ -1848,6 +1948,389 @@
         return { placedItems: placedItems, totalWgt: totalWgt, totalBoxes: totalBoxes, totalPallets: 0, stepOverWarnings: stepOverWarnings, gapL: Math.max(0, effContL - maxReachX) };
     };
 
+    window.simulateFleetDryRun = function(simQueue, vType, baseType) {
+        var vSpec = window.VEHICLE_SPECS[vType] || window.VEHICLE_SPECS['20DC'];
+        var clr = window.getEffectiveClearances(vType);
+        var currentSelectedVeh = (document.getElementById('vehicleType') && document.getElementById('vehicleType').value) || '20DC';
+        var maxWgt = (vType === currentSelectedVeh)
+            ? (parseInt(document.getElementById('maxWgt') && document.getElementById('maxWgt').value) || vSpec.maxWgt)
+            : vSpec.maxWgt;
+        var loadStrategy = (document.getElementById('loadDistributionStrategy') && document.getElementById('loadDistributionStrategy').value) || 'spread';
+
+        var qCopy = simQueue.map(function(q) {
+            return { sku: q.sku, target: q.target, remaining: q.target, color: q.color, itemStateIndex: q.itemStateIndex };
+        });
+
+        var fleet = [];
+        var safety = 0;
+        while (qCopy.some(function(q) { return q.remaining > 0; }) && safety < 25) {
+            safety++;
+            var res = window.packSingleVehicle(qCopy, clr.effL, clr.effW, vSpec.H, vSpec.doorH, maxWgt, baseType, clr.optFrontCurve, vSpec.isContainer, loadStrategy);
+            if (res.placedItems.length === 0) break;
+            fleet.push(res);
+        }
+        var unplaced = qCopy.reduce(function(sum, q) { return sum + Math.max(0, q.remaining); }, 0);
+        return {
+            fleetCount: fleet.length,
+            fleet: fleet,
+            lastTruck: fleet.length > 0 ? fleet[fleet.length - 1] : null,
+            unplaced: unplaced
+        };
+    };
+
+    window.findExactUpsellForSku = function(queue, qIdx, targetFleetCount, vType, baseType) {
+        var low = 1, high = 6000, bestExtra = 0;
+        while (low <= high) {
+            var mid = Math.floor((low + high) / 2);
+            var testQ = queue.map(function(q, idx) {
+                return { sku: q.sku, target: idx === qIdx ? (q.target + mid) : q.target, color: q.color, itemStateIndex: q.itemStateIndex };
+            });
+            var sim = window.simulateFleetDryRun(testQ, vType, baseType);
+            if (sim.unplaced === 0 && sim.fleetCount <= targetFleetCount) {
+                bestExtra = mid;
+                low = mid + 1;
+            } else {
+                high = mid - 1;
+            }
+        }
+        return bestExtra;
+    };
+
+    window.findExactDownscaleForSku = function(queue, qIdx, targetMaxContainers, vType, baseType) {
+        var origTarget = queue[qIdx].target;
+        var minAllowed = (queue.length === 1) ? 1 : 0;
+        var low = minAllowed, high = origTarget - 1, bestFitQty = -1;
+
+        while (low <= high) {
+            var mid = Math.floor((low + high) / 2);
+            var testQ = queue.map(function(q, idx) {
+                return { sku: q.sku, target: idx === qIdx ? mid : q.target, color: q.color, itemStateIndex: q.itemStateIndex };
+            });
+            var sim = window.simulateFleetDryRun(testQ, vType, baseType);
+            if (sim.unplaced === 0 && sim.fleetCount > 0 && sim.fleetCount <= targetMaxContainers) {
+                bestFitQty = mid;
+                low = mid + 1;
+            } else {
+                high = mid - 1;
+            }
+        }
+        return bestFitQty;
+    };
+
+    window.evaluateSalesAdvisor = function(queue, vType, baseType) {
+        var container = document.getElementById('salesAdvisorContainer');
+        if (!container) return;
+
+        var N = window.globalFleet.length;
+        var lastTruck = window.globalFleet[N - 1];
+        if (!lastTruck || queue.length === 0) {
+            container.innerHTML = '';
+            container.classList.add('hidden');
+            return;
+        }
+
+        var currentSig = vType + '|' + baseType + '|' + window.getCurrentOverhang() + '|' + queue.map(function(q) { return q.sku.name + ':' + q.target; }).join(',');
+        if (window.lastAdvisorSignature === currentSig && window.advisorSuccessMessage) {
+            container.innerHTML = '<div class="bg-emerald-950 text-emerald-100 border-2 border-emerald-500 rounded-2xl p-3.5 shadow-md flex items-center justify-between gap-3">' +
+                '<div class="flex items-center gap-2.5">' +
+                    '<span class="text-xl">✅</span>' +
+                    '<div>' +
+                        '<strong class="text-xs font-black uppercase text-emerald-300 block">Filo Optimizasyonu Uygulandı (%100 Tam Kapasite)</strong>' +
+                        '<span class="text-[11px] text-emerald-100">' + window.escapeHtml(window.advisorSuccessMessage) + '</span>' +
+                    '</div>' +
+                '</div>' +
+                '<button type="button" onclick="window.lastAdvisorSignature=\'\';window.advisorSuccessMessage=\'\';document.getElementById(\'salesAdvisorContainer\').classList.add(\'hidden\');" class="text-emerald-300 hover:text-white text-xs font-bold px-2 py-1 cursor-pointer">✕</button>' +
+            '</div>';
+            container.classList.remove('hidden');
+            return;
+        }
+
+        var upsellOptions = [];
+        queue.forEach(function(item, qIdx) {
+            var addBoxes = window.findExactUpsellForSku(queue, qIdx, N, vType, baseType);
+            if (addBoxes > 0) {
+                upsellOptions.push({
+                    qIdx: qIdx,
+                    itemStateIndex: item.itemStateIndex,
+                    skuName: item.sku.name,
+                    currentQty: item.target,
+                    addBoxes: addBoxes,
+                    newTotalQty: item.target + addBoxes
+                });
+            }
+        });
+
+        if (N === 1 && upsellOptions.length === 0) {
+            container.innerHTML = '';
+            container.classList.add('hidden');
+            return;
+        }
+
+        var refAddBoxes = upsellOptions.length > 0 ? upsellOptions[0].addBoxes : 0;
+        var lastTruckFillPct = Math.min(100, Math.round((lastTruck.totalBoxes / Math.max(1, lastTruck.totalBoxes + refAddBoxes)) * 100));
+
+        var downscaleOptions = [];
+        var targetMaxContainers = Math.max(1, N - 1);
+        if (N > 1) {
+            queue.forEach(function(item, qIdx) {
+                var exactFitQty = window.findExactDownscaleForSku(queue, qIdx, targetMaxContainers, vType, baseType);
+                if (exactFitQty !== -1 && exactFitQty < item.target) {
+                    downscaleOptions.push({
+                        qIdx: qIdx,
+                        itemStateIndex: item.itemStateIndex,
+                        skuName: item.sku.name,
+                        currentQty: item.target,
+                        exactFitQty: exactFitQty,
+                        removeCount: item.target - exactFitQty
+                    });
+                }
+            });
+        }
+
+        var upgradeChain = (vType === '20DC') ? ['40DC', '40HC'] : ((vType === '40DC') ? ['40HC', 'TIR'] : ((vType === '40HC') ? ['TIR'] : []));
+        var upgradeRecommendations = [];
+
+        upgradeChain.forEach(function(upVeh) {
+            var upSpec = window.VEHICLE_SPECS[upVeh];
+            var upSim = window.simulateFleetDryRun(queue, upVeh, baseType);
+            if (upSim.fleetCount > 0) {
+                var extraOnUp = window.findExactUpsellForSku(queue, 0, upSim.fleetCount, upVeh, baseType);
+                upgradeRecommendations.push({
+                    vehCode: upVeh,
+                    vehName: upSpec.name,
+                    neededTrucks: upSim.fleetCount,
+                    savesTrucks: upSim.fleetCount < N,
+                    firstSkuName: queue[0].sku.name,
+                    firstSkuIdx: queue[0].itemStateIndex,
+                    extraToFillUp: extraOnUp
+                });
+            }
+        });
+
+        var bestOptionNumber = 2;
+        var bestReasonText = '';
+
+        var canConsolidateWithUpgrade = upgradeRecommendations.some(function(u) { return u.savesTrucks; });
+        if (N > 1 && canConsolidateWithUpgrade && lastTruckFillPct <= 65) {
+            bestOptionNumber = 1;
+            var bestUp = upgradeRecommendations.find(function(u) { return u.savesTrucks; });
+            bestReasonText = 'Mevcut yük ' + N + ' adet ' + window.VEHICLE_SPECS[vType].name + ' gerektiriyor ve ' + N + '. araç yalnızca %' + lastTruckFillPct + ' dolu. ' + bestUp.neededTrucks + ' adet ' + bestUp.vehName + ' aracına geçerek araç sayısını düşürmek en ekonomik karardır.';
+        } else if (N > 1 && lastTruckFillPct <= 35 && downscaleOptions.length > 0) {
+            bestOptionNumber = 3;
+            bestReasonText = N + '. araç yalnızca %' + lastTruckFillPct + ' kapasiteyle (' + lastTruck.totalBoxes + ' koli) çıkıyor. Küçük bir miktar düşürerek ' + targetMaxContainers + ' tam dolu araçla sevk etmek fazladan navlun ödemenizi önler.';
+        } else {
+            bestOptionNumber = 2;
+            bestReasonText = (N === 1)
+                ? ('Aracınız şu an %' + lastTruckFillPct + ' dolu ve içinde boş kapasite mevcut. Birim navlun maliyetini düşürmek için aracı %100 tam kapasiteye tamamlamanız önerilir.')
+                : (N + '. aracınız %' + lastTruckFillPct + ' doluluğa ulaşmış durumda. Müşteriden ek sipariş alarak ' + N + '. aracı %100 tam kapasiteye tamamlamak en kârlı seçenektir.');
+        }
+
+        var card1Html = '';
+        if (upgradeRecommendations.length > 0) {
+            card1Html = upgradeRecommendations.map(function(u) {
+                return '<div class="bg-slate-800/90 p-2.5 rounded-xl border border-slate-700 space-y-1.5 text-xs">' +
+                    '<div class="flex items-center justify-between">' +
+                        '<strong class="text-sky-300 font-bold">' + u.neededTrucks + 'x ' + window.escapeHtml(u.vehName) + '</strong>' +
+                        (u.savesTrucks ? '<span class="text-[9px] bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 px-1.5 py-0.5 rounded font-bold">✓ Araç Sayısını ' + N + ' ➔ ' + u.neededTrucks + ' İndirir</span>' : '<span class="text-[9px] text-slate-400">Daha Yüksek Hacim</span>') +
+                    '</div>' +
+                    '<div class="flex gap-1.5 pt-1">' +
+                        '<button type="button" onclick="window.applyAdvisorUpgradeOnly(\'' + u.vehCode + '\')" class="flex-1 bg-slate-700 hover:bg-slate-600 text-white font-bold py-1.5 px-2 rounded-lg text-[11px] transition cursor-pointer">' +
+                            'Sadece ' + window.escapeHtml(u.vehName) + ' Seç' +
+                        '</button>' +
+                        (u.extraToFillUp > 0 ? (
+                            '<button type="button" onclick="window.applyAdvisorUpgradeAndFill(\'' + u.vehCode + '\', ' + u.firstSkuIdx + ', ' + u.extraToFillUp + ')" class="flex-1 bg-sky-500 hover:bg-sky-400 text-slate-950 font-black py-1.5 px-2 rounded-lg text-[11px] transition cursor-pointer">' +
+                                'Geç + ' + u.extraToFillUp + ' Koli Doldur' +
+                            '</button>'
+                        ) : '') +
+                    '</div>' +
+                '</div>';
+            }).join('');
+        } else {
+            card1Html = '<div class="p-3 bg-slate-800/50 rounded-xl border border-slate-800 text-[11px] text-slate-400">Şu an en büyük araç tipini (' + window.VEHICLE_SPECS[vType].name + ') kullanıyorsunuz.</div>';
+        }
+
+        var card2Html = '';
+        if (upsellOptions.length > 0) {
+            card2Html = upsellOptions.map(function(u) {
+                return '<div class="flex items-center justify-between bg-slate-800/90 p-2.5 rounded-xl border border-slate-700 text-xs gap-2">' +
+                    '<div>' +
+                        '<strong class="text-emerald-300 font-bold block">' + window.escapeHtml(u.skuName) + '</strong>' +
+                        '<span class="text-slate-300 text-[11px]">' + u.currentQty + ' ➔ <strong class="text-white">' + u.newTotalQty + ' Adet</strong></span>' +
+                        '<span class="text-[10px] text-emerald-400 block font-semibold">✓ ' + N + '. Aracı %100 Tam Doldurur</span>' +
+                    '</div>' +
+                    '<button type="button" onclick="window.applyAdvisorFillCurrentTruck(' + u.itemStateIndex + ', ' + u.newTotalQty + ', \'' + window.escapeHtml(u.skuName) + '\', ' + u.addBoxes + ')" class="bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black px-3 py-1.5 rounded-lg text-xs shadow-md transition whitespace-nowrap cursor-pointer">' +
+                        '+' + u.addBoxes + ' Adet Ekle' +
+                    '</button>' +
+                '</div>';
+            }).join('');
+        } else {
+            card2Html = '<div class="p-3 bg-slate-800/50 rounded-xl border border-slate-800 text-[11px] text-emerald-400 font-semibold">✓ Mevcut araç tonaj veya hacim sınırında (%100 Dolu).</div>';
+        }
+
+        var card3Html = '';
+        if (N > 1 && downscaleOptions.length > 0) {
+            card3Html = downscaleOptions.map(function(d) {
+                return '<div class="flex items-center justify-between bg-slate-800/90 p-2.5 rounded-xl border border-slate-700 text-xs gap-2">' +
+                    '<div>' +
+                        '<strong class="text-amber-300 font-bold block">' + window.escapeHtml(d.skuName) + '</strong>' +
+                        '<span class="text-slate-300 text-[11px]">' + d.currentQty + ' ➔ <strong class="text-white">' + d.exactFitQty + ' Adet</strong></span>' +
+                        '<span class="text-[10px] text-amber-300 block font-semibold">✓ ' + N + '. Aracı İptal Eder (' + targetMaxContainers + ' Tam Araç Kalır)</span>' +
+                    '</div>' +
+                    '<button type="button" onclick="window.applyAdvisorDownscaleTruck(' + d.itemStateIndex + ', ' + d.exactFitQty + ', \'' + window.escapeHtml(d.skuName) + '\', ' + d.removeCount + ')" class="bg-amber-500 hover:bg-amber-400 text-slate-950 font-black px-3 py-1.5 rounded-lg text-xs shadow-md transition whitespace-nowrap cursor-pointer">' +
+                        '-' + d.removeCount + ' Adet Düşür' +
+                    '</button>' +
+                '</div>';
+            }).join('');
+        } else if (N === 1) {
+            card3Html = '<div class="p-3 bg-slate-800/50 rounded-xl border border-slate-800 text-[11px] text-slate-400">Yükünüz şu an 1 araç içinde olduğu için araç azaltmaya gerek yoktur; aracı doldurmak için <strong>2. Seçeneği</strong> kullanın.</div>';
+        } else {
+            card3Html = '<div class="p-3 bg-slate-800/50 rounded-xl border border-slate-800 text-[11px] text-slate-400">Tek bir SKU azaltarak ' + targetMaxContainers + ' araca inilemiyor; üstten birkaç satır azaltabilirsiniz.</div>';
+        }
+
+        var statusHeaderBadge = (N === 1)
+            ? ('1. Araç %' + lastTruckFillPct + ' Dolu (Boş Kapasite Var)')
+            : ('Toplam ' + N + ' Araç • ' + N + '. Araç Yalnızca %' + lastTruckFillPct + ' Dolu (' + lastTruck.totalBoxes + ' Koli)');
+
+        container.innerHTML = '<div class="bg-gradient-to-br from-slate-900 via-indigo-950 to-slate-950 text-white border-2 border-indigo-500/60 rounded-3xl p-4 md:p-5 shadow-xl space-y-4">' +
+            '<div class="flex flex-col md:flex-row md:items-center justify-between border-b border-indigo-800/60 pb-3 gap-2">' +
+                '<div class="flex items-start gap-2.5">' +
+                    '<span class="text-2xl">🧭</span>' +
+                    '<div>' +
+                        '<div class="flex items-center gap-2 flex-wrap">' +
+                            '<h4 class="font-black text-sm md:text-base tracking-tight text-white uppercase">Akıllı Filo & Kapasite Karar Danışmanı</h4>' +
+                            '<span class="bg-amber-400 text-slate-950 font-black text-[10px] px-2.5 py-0.5 rounded-full uppercase">' + statusHeaderBadge + '</span>' +
+                        '</div>' +
+                        '<p class="text-xs text-indigo-200 mt-1"><strong>★ Sistem Önerisi:</strong> ' + window.escapeHtml(bestReasonText) + '</p>' +
+                    '</div>' +
+                '</div>' +
+            '</div>' +
+
+            '<div class="grid grid-cols-1 md:grid-cols-3 gap-3">' +
+                '<div class="bg-slate-900/75 border-2 ' + (bestOptionNumber === 1 ? 'border-sky-400 ring-2 ring-sky-400/20' : 'border-slate-800') + ' p-3.5 rounded-2xl flex flex-col justify-between space-y-2">' +
+                    '<div class="space-y-1.5">' +
+                        '<div class="flex items-center justify-between">' +
+                            '<span class="bg-sky-500/20 text-sky-300 font-black px-2 py-0.5 rounded text-[9px] uppercase">1. Büyük Araca Geçiş</span>' +
+                            (bestOptionNumber === 1 ? '<span class="bg-sky-400 text-slate-950 font-black px-2 py-0.5 rounded-full text-[9px] uppercase">★ EN İYİ KARAR</span>' : '') +
+                        '</div>' +
+                        '<strong class="text-white text-xs block font-black">Üst Segment Araç / Konteyner Seç</strong>' +
+                        '<p class="text-[11px] text-slate-300">20\'DC ➔ 40\'DC ➔ 40\'HC geçişiyle araç sayısını düşürün veya büyük aracı tam doldurun:</p>' +
+                        '<div class="space-y-1.5 pt-1">' + card1Html + '</div>' +
+                    '</div>' +
+                '</div>' +
+
+                '<div class="bg-slate-900/75 border-2 ' + (bestOptionNumber === 2 ? 'border-emerald-400 ring-2 ring-emerald-400/20' : 'border-slate-800') + ' p-3.5 rounded-2xl flex flex-col justify-between space-y-2">' +
+                    '<div class="space-y-1.5">' +
+                        '<div class="flex items-center justify-between">' +
+                            '<span class="bg-emerald-500/20 text-emerald-300 font-black px-2 py-0.5 rounded text-[9px] uppercase">2. Aracı %100 Tamamla</span>' +
+                            (bestOptionNumber === 2 ? '<span class="bg-emerald-400 text-slate-950 font-black px-2 py-0.5 rounded-full text-[9px] uppercase">★ EN İYİ KARAR</span>' : '') +
+                        '</div>' +
+                        '<strong class="text-white text-xs block font-black">' + N + '. Aracı %100 Dolduracak Ek Miktarlar</strong>' +
+                        '<p class="text-[11px] text-slate-300">Yeni bir araca taşırmadan mevcut ' + N + '. aracı tam kapasiteye ulaştıracak kesin ek adetler:</p>' +
+                        '<div class="space-y-1.5 pt-1">' + card2Html + '</div>' +
+                    '</div>' +
+                '</div>' +
+
+                '<div class="bg-slate-900/75 border-2 ' + (bestOptionNumber === 3 ? 'border-amber-400 ring-2 ring-amber-400/20' : 'border-slate-800') + ' p-3.5 rounded-2xl flex flex-col justify-between space-y-2">' +
+                    '<div class="space-y-1.5">' +
+                        '<div class="flex items-center justify-between">' +
+                            '<span class="bg-amber-500/20 text-amber-300 font-black px-2 py-0.5 rounded text-[9px] uppercase">3. Tam Araçta Kal (Azalt)</span>' +
+                            (bestOptionNumber === 3 ? '<span class="bg-amber-400 text-slate-950 font-black px-2 py-0.5 rounded-full text-[9px] uppercase">★ EN İYİ KARAR</span>' : '') +
+                        '</div>' +
+                        '<strong class="text-white text-xs block font-black">' + (N > 1 ? ('Siparişi ' + targetMaxContainers + ' Tam Araca Sığdır') : 'Tek Araç Kontrolü') + '</strong>' +
+                        '<p class="text-[11px] text-slate-300">Yarım kalan son aracı iptal edip tam dolu konteynerlerle çıkmak için düşülecek miktar:</p>' +
+                        '<div class="space-y-1.5 pt-1">' + card3Html + '</div>' +
+                    '</div>' +
+                '</div>' +
+            '</div>' +
+        '</div>';
+
+        container.classList.remove('hidden');
+    };
+
+    window.buildCurrentSignature = function() {
+        var vType = (document.getElementById('vehicleType') && document.getElementById('vehicleType').value) || '20DC';
+        var baseType = (document.getElementById('baseType') && document.getElementById('baseType').value) || 'floor';
+        var ovh = window.getCurrentOverhang();
+        if (window.currentMode === 'single') {
+            var rawIdx = parseInt(document.getElementById('skuSelect') && document.getElementById('skuSelect').value);
+            var sku = window.skuDatabase[isNaN(rawIdx) ? 5 : rawIdx] || window.skuDatabase[5];
+            var tBoxes = parseInt(document.getElementById('targetBoxes') && document.getElementById('targetBoxes').value) || 0;
+            return vType + '|' + baseType + '|' + ovh + '|' + sku.name + ':' + tBoxes;
+        }
+        return vType + '|' + baseType + '|' + ovh + '|' + window.mixedItemsState.map(function(it) {
+            var s = window.skuDatabase[it.skuIdx];
+            return (s ? s.name : '') + ':' + it.count;
+        }).join(',');
+    };
+
+    window.applyAdvisorUpgradeOnly = function(targetVehCode) {
+        var sel = document.getElementById('vehicleType');
+        if (sel) sel.value = targetVehCode;
+        window.isUserDefinedTarget = true;
+        var vSpec = window.VEHICLE_SPECS[targetVehCode] || window.VEHICLE_SPECS['20DC'];
+        var mW = document.getElementById('maxWgt'); if (mW) mW.value = vSpec.maxWgt;
+        var fc = document.getElementById('optFrontCurveLabel'); if (fc) fc.style.display = targetVehCode === 'TIR' ? 'flex' : 'none';
+        window.lastAdvisorSignature = '';
+        window.advisorSuccessMessage = '';
+        window.runEngine();
+    };
+
+    window.applyAdvisorUpgradeAndFill = function(targetVehCode, itemStateIdx, extraBoxes) {
+        var sel = document.getElementById('vehicleType');
+        if (sel) sel.value = targetVehCode;
+        window.isUserDefinedTarget = true;
+        var vSpec = window.VEHICLE_SPECS[targetVehCode] || window.VEHICLE_SPECS['20DC'];
+        var mW = document.getElementById('maxWgt'); if (mW) mW.value = vSpec.maxWgt;
+        var fc = document.getElementById('optFrontCurveLabel'); if (fc) fc.style.display = targetVehCode === 'TIR' ? 'flex' : 'none';
+
+        if (window.currentMode === 'single') {
+            var targetEl = document.getElementById('targetBoxes');
+            if (targetEl) targetEl.value = (parseInt(targetEl.value) || 0) + extraBoxes;
+        } else if (window.mixedItemsState[itemStateIdx]) {
+            window.mixedItemsState[itemStateIdx].count += extraBoxes;
+            window.renderMixedList();
+        }
+        window.advisorSuccessMessage = vSpec.name + ' aracına geçildi ve +' + extraBoxes + ' adet eklenerek araç %100 tam kapasiteye dolduruldu.';
+        window.lastAdvisorSignature = window.buildCurrentSignature();
+        window.runEngine();
+    };
+
+    window.applyAdvisorFillCurrentTruck = function(itemStateIdx, newTotalQty, skuName, addedCount) {
+        window.isUserDefinedTarget = true;
+        if (window.currentMode === 'single') {
+            var targetEl = document.getElementById('targetBoxes');
+            if (targetEl) targetEl.value = newTotalQty;
+        } else if (window.mixedItemsState[itemStateIdx]) {
+            window.mixedItemsState[itemStateIdx].count = newTotalQty;
+            window.renderMixedList();
+        }
+        window.advisorSuccessMessage = skuName + ' ürününden +' + addedCount + ' adet eklendi (Toplam: ' + newTotalQty + ' Adet). Araç %100 tam kapasiteye ulaştı.';
+        window.lastAdvisorSignature = window.buildCurrentSignature();
+        window.runEngine();
+    };
+
+    window.applyAdvisorDownscaleTruck = function(itemStateIdx, exactFitQty, skuName, removedCount) {
+        window.isUserDefinedTarget = true;
+        if (window.currentMode === 'single') {
+            var targetEl = document.getElementById('targetBoxes');
+            if (targetEl) targetEl.value = exactFitQty;
+        } else if (window.mixedItemsState[itemStateIdx]) {
+            window.mixedItemsState[itemStateIdx].count = exactFitQty;
+            window.renderMixedList();
+        }
+        window.advisorSuccessMessage = skuName + ' ürününden -' + removedCount + ' adet düşürüldü (Yeni Miktar: ' + exactFitQty + ' Adet). Yarım araç iptal edildi, kalan araçlar %100 tam dolu.';
+        window.lastAdvisorSignature = window.buildCurrentSignature();
+        window.runEngine();
+    };
+
+    window.resetSingleToFullCapacity = function() {
+        window.isUserDefinedTarget = false;
+        window.lastAdvisorSignature = '';
+        window.advisorSuccessMessage = '';
+        window.autoSyncSingleTargetCapacity();
+        window.runEngine();
+    };
+
     window.autoSortMixedByWeightDesc = function() {
         window.mixedItemsState.sort(function(a, b) {
             var skuA = window.skuDatabase[a.skuIdx] || { Wt: 0 };
@@ -1865,9 +2348,10 @@
             var plan = window.findOptimalFloorPlan(effW, effL, vSpec.H, vSpec.doorH, sku, maxWgt, vSpec.isContainer, 0);
             return plan ? plan.maxBoxes : Math.floor(maxWgt / sku.Wt);
         }
-        var palLayout = window.calculateSinglePalletLayout(sku, baseSpec, vSpec.H, vSpec.doorH);
+        var ovh = window.getCurrentOverhang();
+        var palLayout = window.calculateSinglePalletLayout(sku, baseSpec, vSpec.H, vSpec.doorH, ovh);
         if (!palLayout || palLayout.boxesPerPallet <= 0) return 0;
-        var pW = baseSpec.palletW, pL = baseSpec.palletL;
+        var pW = palLayout.footprintW, pL = palLayout.footprintL;
         var count1 = Math.floor(effW / pW) * Math.floor(effL / pL);
         var count2 = Math.floor(effW / pL) * Math.floor(effL / pW);
         var maxPalletsInCont = Math.max(count1, count2);
@@ -1882,6 +2366,7 @@
         var baseSpec = window.BASE_SPECS[baseType] || window.BASE_SPECS['floor'];
         var loadStrategy = (document.getElementById('loadDistributionStrategy') && document.getElementById('loadDistributionStrategy').value) || 'spread';
         var maxWgt = parseInt(document.getElementById('maxWgt') && document.getElementById('maxWgt').value) || vSpec.maxWgt;
+        var ovh = window.getCurrentOverhang();
 
         var clr = window.getEffectiveClearances(vType);
         var effContL = clr.effL, effContW = clr.effW, optFrontCurve = clr.optFrontCurve;
@@ -1915,7 +2400,7 @@
         }
         if (window.globalFleet.length === 0) window.globalFleet.push({ placedItems: [], totalBoxes: 0, totalWgt: 0, totalPallets: 0, stepOverWarnings: [], gapL: effContL });
 
-        var singlePalLayout = (baseType !== 'floor') ? window.calculateSinglePalletLayout(activeSku, baseSpec, vSpec.H, vSpec.doorH) : null;
+        var singlePalLayout = (baseType !== 'floor') ? window.calculateSinglePalletLayout(activeSku, baseSpec, vSpec.H, vSpec.doorH, ovh) : null;
         var firstTruckPallets = window.globalFleet[0] ? (window.globalFleet[0].totalPallets || window.globalFleet[0].placedItems.length) : 0;
         window.renderSinglePalletCard(activeSku, baseSpec, singlePalLayout, firstTruckPallets);
 
@@ -1944,7 +2429,11 @@
         window.setElText('resTotalBoxes', truck.totalBoxes.toLocaleString() + ' Adet');
         window.setElText('resTotalBoxesSub', baseSpec.name + ' Modu (Araç ' + (window.currentVehicleIdx + 1) + '/' + window.globalFleet.length + ')');
         window.setElText('resWeight', truck.totalWgt.toLocaleString(undefined, { maximumFractionDigits: 1 }) + ' kg');
-        window.setElText('resWeightSub', 'Yasal Sınır: ' + (ctx.maxWgt || 27800).toLocaleString() + ' kg (%' + Math.min(100, Math.round((truck.totalWgt / (ctx.maxWgt || 27800)) * 100)) + ' Dolu)');
+        if ((ctx.maxWgt || 27800) >= 90000) {
+            window.setElText('resWeightSub', 'Tonaj Sınırı Yok (Hacim Odaklı Mod)');
+        } else {
+            window.setElText('resWeightSub', 'Sınır: ' + (ctx.maxWgt || 27800).toLocaleString() + ' kg (%' + Math.min(100, Math.round((truck.totalWgt / (ctx.maxWgt || 27800)) * 100)) + ' Dolu)');
+        }
         window.setElText('resLoads', isPalletMode ? (truck.placedItems.length + ' Palet') : (truck.placedItems.length + ' Sıra/Blok'));
         window.setElText('resLoadsSub', isPalletMode ? (baseSpec.name + ' İstifi') : 'Kademe Tamamlamalı Dizilim');
 
@@ -2164,6 +2653,19 @@
     };
 
     window.onBaseTypeChange = function() {
+        var baseType = (document.getElementById('baseType') && document.getElementById('baseType').value) || 'floor';
+        var ovhGroup = document.getElementById('overhangControlGroup');
+        if (ovhGroup) {
+            if (baseType === 'floor') ovhGroup.classList.add('hidden');
+            else ovhGroup.classList.remove('hidden');
+        }
+        window.lastAdvisorSignature = '';
+        window.advisorSuccessMessage = '';
+        window.autoSyncSingleTargetCapacity();
+        window.runEngine();
+    };
+
+    window.onOverhangChange = function() {
         window.lastAdvisorSignature = '';
         window.advisorSuccessMessage = '';
         window.autoSyncSingleTargetCapacity();
@@ -2355,7 +2857,6 @@
         }
     };
 
-    // Sayfa yüklendiğinde: Eğer aktif bir oturum varsa doğrudan çalışma alanını aç, yoksa boş giriş ekranında bekle
     window.initWorkspace();
     window.runEngine();
     try {
