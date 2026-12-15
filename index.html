@@ -392,7 +392,7 @@
                 <div class="input-group mb-2.5">
                     <label>Araç Tipi</label>
                     <select id="vehicleType" onchange="window.onVehicleChange()">
-                        <option value="TIR">TIR Dorse (13600 x 2420 x 2600 mm — Tonaj Sınırsız)</option>
+                        <option value="TIR">TIR Dorse (13600 x 2420 x 2600 mm — Maks. 24.000 kg)</option>
                         <option value="40HC">40' High Cube (12015 x 2345 x 2690 mm)</option>
                         <option value="40DC">40' Standart DC (12015 x 2345 x 2385 mm)</option>
                         <option value="20DC" selected>20' Standart DC (5890 x 2345 x 2385 mm)</option>
@@ -812,9 +812,9 @@
 
 <!-- ⚡ BÖLÜM 2: 3B SİMÜLASYON, TAŞMA PAYLI PALET ŞEMASI, AKILLI DANIŞMAN VE SATIŞ↔LOJİSTİK İLETİŞİM MOTORU -->
 <script>
-    // TIR 25 Ton sınırı kaldırıldı (100.000 kg = Hacim Odaklı Serbest Tonaj)
+    // TIR net yük sınırı: 24.000 kg (40 t brüt dorse için tipik net taşıma kapasitesi)
     window.VEHICLE_SPECS = {
-        'TIR':  { name: 'TIR Dorse', L: 13600, W: 2420, H: 2600, maxWgt: 100000, doorH: 2550, isContainer: false },
+        'TIR':  { name: 'TIR Dorse', L: 13600, W: 2420, H: 2600, maxWgt: 24000, doorH: 2550, isContainer: false },
         '40HC': { name: "40' High Cube", L: 12015, W: 2345, H: 2690, maxWgt: 27800, doorH: 2585, isContainer: true },
         '40DC': { name: "40' Standart DC", L: 12015, W: 2345, H: 2385, maxWgt: 27800, doorH: 2280, isContainer: true },
         '20DC': { name: "20' Standart DC", L: 5890,  W: 2345, H: 2385, maxWgt: 27800, doorH: 2280, isContainer: true }
