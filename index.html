@@ -192,6 +192,7 @@
                 window.runEngine();
                 setTimeout(function() { window.runEngine(); }, 60);
             }
+            if (typeof window.startDispatchFeed === 'function') window.startDispatchFeed();
         };
 
         window.handleLogout = async function() {
@@ -204,11 +205,13 @@
             window.currentUserProfile = null;
             window.currentReviewTalepId = null;
             window.currentEditingRevisionId = null;
+            if (typeof window.stopDispatchFeed === 'function') window.stopDispatchFeed();
 
             var emailEl = document.getElementById('authEmail');
             var passEl = document.getElementById('authPassword');
             if (emailEl) emailEl.value = '';
             if (passEl) passEl.value = '';
+            window.switchAuthTab('login');
 
             var revBar = document.getElementById('activeReviewBar');
             if (revBar) revBar.classList.add('hidden');
@@ -674,7 +677,7 @@
 
         <div class="flex gap-2 pt-1">
             <button type="button" onclick="window.closeModal('salesSubmitModal')" class="flex-1 bg-slate-200 hover:bg-slate-300 text-slate-700 font-bold py-2.5 rounded-xl text-xs transition cursor-pointer">İptal</button>
-            <button type="button" onclick="window.confirmSalesSubmission()" class="flex-1 bg-emerald-600 hover:bg-emerald-500 text-white font-black py-2.5 rounded-xl text-xs transition shadow-md cursor-pointer">🚀 Lojistiğe Gönder</button>
+            <button type="button" id="confirmSalesSubmitBtn" onclick="window.confirmSalesSubmission()" class="flex-1 bg-emerald-600 hover:bg-emerald-500 text-white font-black py-2.5 rounded-xl text-xs transition shadow-md cursor-pointer">🚀 Lojistiğe Gönder</button>
         </div>
     </div>
 </div>
@@ -875,21 +878,77 @@
         return parseInt(document.getElementById('palletOverhang') && document.getElementById('palletOverhang').value) || 0;
     };
 
+    // Sevk talepleri Supabase'deki "dispatch_requests" tablosunda tutulur.
+    // Ekranlar hızlı çizilsin diye son okunan liste bellekte (dispatchCache) saklanır.
     window.getDispatchRequests = function() {
-        try {
-            var raw = localStorage.getItem('elita_dispatch_requests');
-            var list = raw ? JSON.parse(raw) : [];
-            return Array.isArray(list) ? list : [];
-        } catch (e) {
-            return [];
+        return Array.isArray(window.dispatchCache) ? window.dispatchCache : [];
+    };
+
+    window.syncDispatchRequests = async function() {
+        var sb = window.getSupabase();
+        if (!sb || !window.currentUser) return window.getDispatchRequests();
+        var res = await sb
+            .from('dispatch_requests')
+            .select('*')
+            .order('created_at', { ascending: false })
+            .limit(500);
+        if (res.error) {
+            console.error('Sevk talepleri okunamadı:', res.error);
+            window.showDispatchError('Sevk talepleri sunucudan okunamadı: ' + res.error.message);
+            return window.getDispatchRequests();
+        }
+        window.dispatchCache = res.data || [];
+        window.refreshCommunicationBadges();
+        var dash = document.getElementById('adminDashboardModal');
+        if (dash && !dash.classList.contains('hidden')) window.renderDashboardRows();
+        return window.dispatchCache;
+    };
+
+    window.showDispatchError = function(text) {
+        var actBanner = document.getElementById('dashboardActionBanner');
+        if (actBanner) {
+            actBanner.textContent = '⚠ ' + text;
+            actBanner.classList.remove('hidden');
+            setTimeout(function() { actBanner.classList.add('hidden'); }, 8000);
+        } else {
+            alert(text);
         }
     };
 
-    window.saveDispatchRequestsList = function(list) {
-        try {
-            localStorage.setItem('elita_dispatch_requests', JSON.stringify(list));
-        } catch (e) {}
+    // Başka bir bilgisayarda talep açıldığında veya karar verildiğinde listeyi anında yenile
+    window.dispatchCache = [];
+    window.dispatchChannel = null;
+
+    window.startDispatchFeed = function() {
+        window.syncDispatchRequests();
+        window.subscribeDispatchChanges();
     };
+
+    window.stopDispatchFeed = function() {
+        window.dispatchCache = [];
+        var sb = window.getSupabase();
+        if (window.dispatchChannel && sb) {
+            try { sb.removeChannel(window.dispatchChannel); } catch (e) {}
+        }
+        window.dispatchChannel = null;
+    };
+
+    window.subscribeDispatchChanges = function() {
+        var sb = window.getSupabase();
+        if (!sb || window.dispatchChannel) return;
+        var timer = null;
+        window.dispatchChannel = sb
+            .channel('dispatch-requests-feed')
+            .on('postgres_changes', { event: '*', schema: 'public', table: 'dispatch_requests' }, function() {
+                clearTimeout(timer);
+                timer = setTimeout(function() { window.syncDispatchRequests(); }, 300);
+            })
+            .subscribe();
+    };
+
+    // Canlı bağlantı kurulamazsa diye 60 saniyede bir ve sekmeye geri dönüldüğünde yenile
+    setInterval(function() { if (window.currentUser && !document.hidden) window.syncDispatchRequests(); }, 60000);
+    document.addEventListener('visibilitychange', function() { if (!document.hidden && window.currentUser) window.syncDispatchRequests(); });
 
     window.applyRolePermissions = function() {
         var role = (window.currentUserProfile && window.currentUserProfile.role) || 'admin';
@@ -1042,7 +1101,7 @@
         window.openModal('salesSubmitModal');
     };
 
-    window.confirmSalesSubmission = function() {
+    window.confirmSalesSubmission = async function() {
         var titleVal = (document.getElementById('modalOrderTitleInput') && document.getElementById('modalOrderTitleInput').value.trim()) || 'İsimsiz Sevk Talebi';
         var salesNote = (document.getElementById('salesNoteToLogisticsInput') && document.getElementById('salesNoteToLogisticsInput').value.trim()) || '';
 
@@ -1071,7 +1130,7 @@
 
         var list = window.getDispatchRequests();
         var nowIso = new Date().toISOString();
-        var userEmail = (window.currentUser && window.currentUser.email) || 'sales@elita.com';
+        var userEmail = (window.currentUser && window.currentUser.email) || '';
         var userName = (window.currentUserProfile && window.currentUserProfile.full_name) || userEmail.split('@')[0];
 
         var payloadSnapshot = {
@@ -1090,36 +1149,46 @@
             optStepOver: !!(document.getElementById('optStepOver') && document.getElementById('optStepOver').checked)
         };
 
+        var submitBtn = document.getElementById('confirmSalesSubmitBtn');
+        if (submitBtn) submitBtn.disabled = true;
+        var dbRes;
         if (window.currentEditingRevisionId) {
-            var idx = list.findIndex(function(r) { return Number(r.id) === Number(window.currentEditingRevisionId); });
-            if (idx !== -1) {
-                list[idx].order_title = titleVal;
-                list[idx].vehicle_type = vType;
-                list[idx].base_type = baseType;
-                list[idx].truck_count = window.globalFleet.length;
-                list[idx].total_boxes = totalBoxes;
-                list[idx].total_weight = totalWgt;
-                list[idx].sku_summary = skuSummaryText;
-                list[idx].sales_note = salesNote || list[idx].sales_note;
-                list[idx].status = 'bekliyor';
-                list[idx].updated_at = nowIso;
-                list[idx].snapshot = payloadSnapshot;
-                list[idx].history = list[idx].history || [];
-                list[idx].history.push({
-                    sender: userName + ' (Satış - Revizyon)',
-                    note: salesNote || 'Yükleme planı revize edilerek yeniden onaya gönderildi.',
-                    time: nowIso
-                });
-            }
-            window.currentEditingRevisionId = null;
-            var revBadge = document.getElementById('revisionModeBadge');
-            if (revBadge) revBadge.classList.add('hidden');
-            window.setElText('btnSubmitSalesText', '↗ Onaya Gönder');
-        } else {
-            var newId = 1040 + list.length + 1;
-            var newReq = {
-                id: newId,
+            var existing = list.find(function(r) { return Number(r.id) === Number(window.currentEditingRevisionId); });
+            var fresh = await window.getSupabase().from('dispatch_requests').select('history, sales_note').eq('id', window.currentEditingRevisionId).maybeSingle();
+            var baseRow = (fresh && fresh.data) || existing || {};
+            var history = Array.isArray(baseRow.history) ? baseRow.history.slice() : [];
+            history.push({
+                sender: userName + ' (Satış - Revizyon)',
+                note: salesNote || 'Yükleme planı revize edilerek yeniden onaya gönderildi.',
+                time: nowIso
+            });
+            dbRes = await window.getSupabase().from('dispatch_requests').update({
                 order_title: titleVal,
+                vehicle_type: vType,
+                base_type: baseType,
+                truck_count: window.globalFleet.length,
+                total_boxes: totalBoxes,
+                total_weight: totalWgt,
+                sku_summary: skuSummaryText,
+                sales_note: salesNote || baseRow.sales_note || '',
+                status: 'bekliyor',
+                updated_at: nowIso,
+                snapshot: payloadSnapshot,
+                history: history
+            }).eq('id', window.currentEditingRevisionId).select();
+            if (!dbRes.error && (!dbRes.data || dbRes.data.length === 0)) {
+                dbRes.error = { message: 'Bu talebi güncelleme yetkiniz yok veya talep silinmiş.' };
+            }
+            if (!dbRes.error) {
+                window.currentEditingRevisionId = null;
+                var revBadge = document.getElementById('revisionModeBadge');
+                if (revBadge) revBadge.classList.add('hidden');
+                window.setElText('btnSubmitSalesText', '↗ Onaya Gönder');
+            }
+        } else {
+            dbRes = await window.getSupabase().from('dispatch_requests').insert({
+                order_title: titleVal,
+                sales_user_id: window.currentUser.id,
                 sales_user_email: userEmail,
                 sales_user_name: userName,
                 vehicle_type: vType,
@@ -1132,17 +1201,19 @@
                 reviewer_notes: '',
                 reviewed_by: '',
                 status: 'bekliyor',
-                created_at: nowIso,
-                updated_at: nowIso,
                 snapshot: payloadSnapshot,
                 history: [
                     { sender: userName + ' (Satış)', note: salesNote || 'Sevk talebi oluşturuldu ve Lojistik onayına sunuldu.', time: nowIso }
                 ]
-            };
-            list.unshift(newReq);
+            }).select();
         }
+        if (submitBtn) submitBtn.disabled = false;
 
-        window.saveDispatchRequestsList(list);
+        if (dbRes.error) {
+            alert('Sevk talebi gönderilemedi: ' + dbRes.error.message);
+            return;
+        }
+        await window.syncDispatchRequests();
         window.closeModal('salesSubmitModal');
         var noteInput = document.getElementById('salesNoteToLogisticsInput');
         if (noteInput) noteInput.value = '';
@@ -1173,6 +1244,7 @@
     window.openDashboard = function() {
         window.openModal('adminDashboardModal');
         window.renderDashboardRows();
+        window.syncDispatchRequests();
     };
 
     window.renderDashboardRows = function() {
@@ -1388,7 +1460,7 @@
         window.openModal('reviewReasonModal');
     };
 
-    window.executeFinalDecision = function() {
+    window.executeFinalDecision = async function() {
         var actionType = document.getElementById('pendingActionType').value;
         var targetId = Number(document.getElementById('pendingActionTargetId').value);
         var notes = (document.getElementById('reviewReasonInput') && document.getElementById('reviewReasonInput').value.trim()) || '';
@@ -1403,18 +1475,29 @@
         var reviewerName = (window.currentUserProfile && window.currentUserProfile.full_name) || 'Lojistik Uzmanı';
         var nowIso = new Date().toISOString();
 
-        list[idx].status = actionType;
-        list[idx].reviewer_notes = notes;
-        list[idx].reviewed_by = reviewerName;
-        list[idx].updated_at = nowIso;
-        list[idx].history = list[idx].history || [];
-        list[idx].history.push({
+        var fresh = await window.getSupabase().from('dispatch_requests').select('history').eq('id', targetId).maybeSingle();
+        var history = (fresh && fresh.data && Array.isArray(fresh.data.history)) ? fresh.data.history.slice() : (list[idx].history || []).slice();
+        history.push({
             sender: reviewerName + ' (Lojistik Kararı: ' + actionType.toUpperCase() + ')',
             note: notes,
             time: nowIso
         });
 
-        window.saveDispatchRequestsList(list);
+        var dbRes = await window.getSupabase().from('dispatch_requests').update({
+            status: actionType,
+            reviewer_notes: notes,
+            reviewed_by: reviewerName,
+            updated_at: nowIso,
+            history: history
+        }).eq('id', targetId).select();
+        if (!dbRes.error && (!dbRes.data || dbRes.data.length === 0)) {
+            dbRes.error = { message: 'Bu talebe karar verme yetkiniz yok.' };
+        }
+        if (dbRes.error) {
+            alert('Karar kaydedilemedi: ' + dbRes.error.message);
+            return;
+        }
+        await window.syncDispatchRequests();
         window.closeModal('reviewReasonModal');
         window.exitReviewMode();
         window.refreshCommunicationBadges();
