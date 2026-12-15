@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Elita OptiLoad | Akıllı Lojistik & Palet Simülatörü</title>
     <script src="https://cdn.tailwindcss.com"></script>
-    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2" async></script>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js" async></script>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -25,7 +25,13 @@
         @media print { @page { size: A4 landscape; margin: 8mm; } .no-print { display: none !important; } }
     </style>
 
-    <!-- 🔐 BÖLÜM 1: GİRİŞ, KALICI OTURUM & ROL MOTORU -->
+    <!-- 🔐 BÖLÜM 1: GİRİŞ, KALICI OTURUM & ROL MOTORU (Supabase Auth) -->
+    <!--
+        Giriş, kayıt ve roller Supabase Auth + "profiles" tablosu üzerinden çalışır.
+        Bu dosyada hiçbir şifre veya kullanıcı e-postası tutulmaz.
+        SUPABASE_KEY "anon" (herkese açık) anahtardır; güvenlik RLS politikalarıyla sağlanır
+        (bkz. supabase/setup.sql).
+    -->
     <script>
         window.SUPABASE_URL = 'https://wukjeatpuysvlosbtahf.supabase.co';
         window.SUPABASE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Ind1a2plYXRwdXlzdmxvc2J0YWhmIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODg1MTk4NjMsImV4cCI6MjEwNDA5NTg2M30.-HitB_MtlNXIYvd1qqgydWmr0UxpnSP4Q29EMugF8P8';
@@ -33,78 +39,47 @@
         window.currentUser = null;
         window.currentUserProfile = null;
         window.supabaseClient = null;
+        window.adminUsersCache = [];
 
+        // Eski sürümün tarayıcıda bıraktığı yerel kullanıcı/rol kayıtlarını temizle
         try {
-            Object.keys(localStorage).forEach(function(k) {
-                if (k.indexOf('sb-') === 0) localStorage.removeItem(k);
-            });
+            ['elita_role_overrides', 'elita_user_directory', 'elita_active_session'].forEach(function(k) { localStorage.removeItem(k); });
         } catch (e) {}
 
-        window.getRoleOverrides = function() {
-            try {
-                var raw = localStorage.getItem('elita_role_overrides');
-                var map = raw ? JSON.parse(raw) : {};
-                map['admin96@admin.com'] = 'admin';
-                return map;
-            } catch (e) { return { 'admin96@admin.com': 'admin' }; }
-        };
-
-        window.setRoleOverride = function(email, newRole) {
-            if (!email) return;
-            try {
-                var map = window.getRoleOverrides();
-                map[email.toLowerCase().trim()] = newRole;
-                localStorage.setItem('elita_role_overrides', JSON.stringify(map));
-            } catch (e) {}
-        };
-
-        window.getLocalDirectory = function() {
-            var defaults = [
-                { id: 'admin-master-id', email: 'admin96@admin.com', full_name: 'Sistem Yöneticisi', role: 'admin', created_at: '2026-09-09T10:00:00Z' },
-                { id: 'usr-madgerboy', email: 'madgerboy@gmail.com', full_name: 'madgerboy', role: 'sales', created_at: '2026-10-04T10:00:00Z' },
-                { id: 'usr-imen', email: 'imen.zouar@elitagida.com.tr', full_name: 'imen.zouar', role: 'sales', created_at: '2026-10-08T10:00:00Z' },
-                { id: 'usr-kagaser', email: 'ka.gaser1996@gmail.com', full_name: 'ka.gaser1996', role: 'sales', created_at: '2026-10-04T10:00:00Z' }
-            ];
-            try {
-                var raw = localStorage.getItem('elita_user_directory');
-                var list = raw ? JSON.parse(raw) : [];
-                var overrides = window.getRoleOverrides();
-                defaults.forEach(function(def) {
-                    var exists = list.some(function(u) { return u.email && u.email.toLowerCase() === def.email.toLowerCase(); });
-                    if (!exists) list.push(def);
+        window.getSupabase = function() {
+            if (window.supabaseClient) return window.supabaseClient;
+            if (window.supabase && typeof window.supabase.createClient === 'function') {
+                window.supabaseClient = window.supabase.createClient(window.SUPABASE_URL, window.SUPABASE_KEY, {
+                    auth: { persistSession: true, autoRefreshToken: true }
                 });
-                list.forEach(function(u) {
-                    if (u.email && overrides[u.email.toLowerCase().trim()]) {
-                        u.role = overrides[u.email.toLowerCase().trim()];
-                    }
-                });
-                localStorage.setItem('elita_user_directory', JSON.stringify(list));
-                return list;
-            } catch (e) { return defaults; }
+            }
+            return window.supabaseClient;
         };
 
-        window.saveUserToLocalDirectory = function(userEntry, preserveExistingRole) {
-            if (!userEntry || !userEntry.email) return;
-            try {
-                var list = window.getLocalDirectory();
-                var overrides = window.getRoleOverrides();
-                var emailKey = userEntry.email.toLowerCase().trim();
-                var idx = list.findIndex(function(u) { return u.email && u.email.toLowerCase().trim() === emailKey; });
+        window.showAuthError = function(msg) {
+            var errLabel = document.getElementById('authErrorMsg');
+            if (!errLabel) return;
+            errLabel.textContent = msg;
+            errLabel.classList.remove('hidden');
+        };
 
-                if (preserveExistingRole && overrides[emailKey]) {
-                    userEntry.role = overrides[emailKey];
-                } else if (userEntry.role && !preserveExistingRole) {
-                    window.setRoleOverride(emailKey, userEntry.role);
-                }
+        window.setAuthBusy = function(busy) {
+            var submitBtn = document.getElementById('authSubmitBtn');
+            if (!submitBtn) return;
+            submitBtn.disabled = !!busy;
+            submitBtn.style.opacity = busy ? '0.6' : '';
+            if (busy) submitBtn.innerText = 'LÜTFEN BEKLEYİN...';
+            else submitBtn.innerText = window.authMode === 'login' ? 'GİRİŞ YAP' : 'HESAP OLUŞTUR';
+        };
 
-                if (idx !== -1) {
-                    var keepId = (userEntry.id && userEntry.id !== 'undefined') ? userEntry.id : list[idx].id;
-                    list[idx] = Object.assign({}, list[idx], userEntry, { id: keepId });
-                } else {
-                    list.push(userEntry);
-                }
-                localStorage.setItem('elita_user_directory', JSON.stringify(list));
-            } catch (e) {}
+        window.translateAuthError = function(err) {
+            var m = (err && err.message ? err.message : String(err || '')).toLowerCase();
+            if (m.indexOf('invalid login') !== -1) return 'E-posta veya şifre hatalı.';
+            if (m.indexOf('email not confirmed') !== -1) return 'E-posta adresiniz henüz doğrulanmadı. Gelen kutunuzdaki bağlantıya tıklayın.';
+            if (m.indexOf('already registered') !== -1) return 'Bu e-posta ile kayıtlı bir hesap zaten var. Giriş Yap sekmesini kullanın.';
+            if (m.indexOf('password') !== -1 && m.indexOf('at least') !== -1) return 'Şifre en az 8 karakter olmalıdır.';
+            if (m.indexOf('failed to fetch') !== -1 || m.indexOf('network') !== -1) return 'Sunucuya bağlanılamadı. İnternet bağlantınızı kontrol edin.';
+            return 'İşlem başarısız: ' + (err && err.message ? err.message : 'bilinmeyen hata');
         };
 
         window.switchAuthTab = function(mode) {
@@ -129,7 +104,27 @@
             }
         };
 
-        window.handleAuthSubmit = function() {
+        // Rol, kullanıcının kendisi tarafından değiştirilemeyen "profiles" tablosundan okunur
+        window.loadProfileAndEnter = async function(user) {
+            var sb = window.getSupabase();
+            var profile = null;
+            try {
+                var res = await sb.from('profiles').select('id, email, full_name, role, created_at').eq('id', user.id).maybeSingle();
+                if (res.error) throw res.error;
+                profile = res.data;
+            } catch (e) {
+                console.error('Profil okunamadı:', e);
+            }
+            var meta = user.user_metadata || {};
+            window.enterApplication({
+                id: user.id,
+                email: user.email,
+                full_name: (profile && profile.full_name) || meta.full_name || (user.email || '').split('@')[0],
+                role: (profile && profile.role) || 'sales'
+            });
+        };
+
+        window.handleAuthSubmit = async function() {
             var errLabel = document.getElementById('authErrorMsg');
             if (errLabel) errLabel.classList.add('hidden');
 
@@ -137,84 +132,53 @@
             var passEl = document.getElementById('authPassword');
             var nameEl = document.getElementById('regFullName');
 
-            var rawEmail = (emailEl && emailEl.value ? emailEl.value.trim() : '').replace(/-+$/, '');
+            var email = (emailEl && emailEl.value ? emailEl.value.trim() : '').replace(/-+$/, '');
             var password = passEl && passEl.value ? passEl.value : '';
 
-            if (!rawEmail || !password) {
-                if (errLabel) {
-                    errLabel.textContent = "Lütfen kurumsal e-posta adresinizi ve şifrenizi girin.";
-                    errLabel.classList.remove('hidden');
-                }
-                return;
+            if (!email || !password) {
+                return window.showAuthError("Lütfen kurumsal e-posta adresinizi ve şifrenizi girin.");
             }
 
-            var emailLower = rawEmail.toLowerCase();
-            var overrides = window.getRoleOverrides();
+            var sb = window.getSupabase();
+            if (!sb) return window.showAuthError("Giriş servisi yüklenemedi. Sayfayı yenileyip tekrar deneyin.");
 
-            if (window.authMode === 'login') {
-                if (emailLower === 'admin96@admin.com' || emailLower === 'admin96@admin.co') {
-                    if (password !== 'admin96' && password !== 'Admin12345!') {
-                        if (errLabel) {
-                            errLabel.textContent = "Yönetici şifresi hatalı!";
-                            errLabel.classList.remove('hidden');
-                        }
-                        return;
+            window.setAuthBusy(true);
+            try {
+                if (window.authMode === 'login') {
+                    var loginRes = await sb.auth.signInWithPassword({ email: email, password: password });
+                    if (loginRes.error) throw loginRes.error;
+                    await window.loadProfileAndEnter(loginRes.data.user);
+                } else {
+                    if (password.length < 8) throw new Error('Password should be at least 8 characters');
+                    var fullName = (nameEl && nameEl.value ? nameEl.value.trim() : '') || email.split('@')[0];
+                    var regRes = await sb.auth.signUp({
+                        email: email,
+                        password: password,
+                        options: { data: { full_name: fullName }, emailRedirectTo: window.location.origin + window.location.pathname }
+                    });
+                    if (regRes.error) throw regRes.error;
+                    if (regRes.data && regRes.data.session) {
+                        await window.loadProfileAndEnter(regRes.data.user);
+                    } else {
+                        window.switchAuthTab('login');
+                        window.showAuthError("Hesap oluşturuldu. Lütfen e-postanıza gelen doğrulama bağlantısına tıklayıp ardından giriş yapın.");
                     }
-                    window.enterApplication({ id: 'admin-master-id', email: 'admin96@admin.com', full_name: 'Sistem Yöneticisi', role: 'admin' });
-                    return;
                 }
-
-                var localList = window.getLocalDirectory();
-                var localUser = localList.find(function(u) { return u.email && u.email.toLowerCase() === emailLower; });
-                var assignedRole = overrides[emailLower] || (localUser && localUser.role) || 'sales';
-                var assignedName = (localUser && localUser.full_name) || rawEmail.split('@')[0];
-
-                window.saveUserToLocalDirectory({
-                    id: (localUser && localUser.id) || ('usr-' + Date.now()),
-                    email: rawEmail,
-                    full_name: assignedName,
-                    role: assignedRole,
-                    created_at: (localUser && localUser.created_at) || new Date().toISOString()
-                }, true);
-
-                window.enterApplication({ id: (localUser && localUser.id) || ('usr-' + Date.now()), email: rawEmail, full_name: assignedName, role: assignedRole });
-            } else {
-                if (emailLower === 'admin96@admin.com') {
-                    if (errLabel) {
-                        errLabel.textContent = "Bu e-posta yöneticiye aittir. Giriş Yap sekmesini kullanın.";
-                        errLabel.classList.remove('hidden');
-                    }
-                    return;
-                }
-                var fullName = (nameEl && nameEl.value ? nameEl.value.trim() : '') || rawEmail.split('@')[0];
-                var newUserId = 'usr-' + Date.now();
-                window.saveUserToLocalDirectory({
-                    id: newUserId,
-                    email: rawEmail,
-                    full_name: fullName,
-                    role: 'sales',
-                    created_at: new Date().toISOString()
-                }, false);
-
-                window.enterApplication({ id: newUserId, email: rawEmail, full_name: fullName, role: 'sales' });
+            } catch (e) {
+                window.showAuthError(window.translateAuthError(e));
+            } finally {
+                window.setAuthBusy(false);
+                if (passEl) passEl.value = '';
             }
         };
 
         window.enterApplication = function(userProfileObj) {
-            var overrides = window.getRoleOverrides();
-            var emailKey = (userProfileObj.email || '').toLowerCase().trim();
-            var latestRole = overrides[emailKey] || userProfileObj.role || 'sales';
-            userProfileObj.role = latestRole;
-
+            var role = userProfileObj.role || 'sales';
             window.currentUser = userProfileObj;
             window.currentUserProfile = {
-                role: latestRole,
+                role: role,
                 full_name: userProfileObj.full_name || userProfileObj.email
             };
-
-            try {
-                localStorage.setItem('elita_active_session', JSON.stringify(userProfileObj));
-            } catch (e) {}
 
             var landing = document.getElementById('authLandingPage');
             var app = document.getElementById('protectedApp');
@@ -230,15 +194,16 @@
             }
         };
 
-        window.handleLogout = function() {
+        window.handleLogout = async function() {
+            try {
+                var sb = window.getSupabase();
+                if (sb) await sb.auth.signOut();
+            } catch (e) {}
+
             window.currentUser = null;
             window.currentUserProfile = null;
             window.currentReviewTalepId = null;
             window.currentEditingRevisionId = null;
-
-            try {
-                localStorage.removeItem('elita_active_session');
-            } catch (e) {}
 
             var emailEl = document.getElementById('authEmail');
             var passEl = document.getElementById('authPassword');
@@ -251,6 +216,19 @@
             var app = document.getElementById('protectedApp');
             if (landing) { landing.classList.remove('hidden'); landing.style.display = 'flex'; }
             if (app) { app.classList.add('hidden'); app.style.display = 'none'; }
+        };
+
+        // Sayfa açılışında geçerli bir Supabase oturumu varsa otomatik giriş
+        window.restoreSession = async function() {
+            var sb = window.getSupabase();
+            if (!sb) return;
+            try {
+                var res = await sb.auth.getSession();
+                var session = res && res.data ? res.data.session : null;
+                if (session && session.user) await window.loadProfileAndEnter(session.user);
+            } catch (e) {
+                console.error('Oturum geri yüklenemedi:', e);
+            }
         };
     </script>
 </head>
@@ -2755,64 +2733,80 @@
         window.renderAdminUsersRows();
     };
 
-    window.renderAdminUsersRows = function() {
+    window.roleSelectClasses = function(role) {
+        return role === 'admin'
+            ? 'bg-purple-50 text-purple-900 border-purple-300'
+            : (role === 'logistics' ? 'bg-indigo-50 text-indigo-900 border-indigo-300' : 'bg-slate-50 text-slate-800 border-slate-300');
+    };
+
+    window.renderAdminUsersRows = async function() {
         var tbody = document.getElementById('adminUsersTableBody');
         if (!tbody) return;
+        tbody.innerHTML = '<tr><td colspan="4" class="p-4 text-center text-slate-400 font-bold">Kullanıcılar yükleniyor...</td></tr>';
+
+        var sb = window.getSupabase();
+        var usersList = [];
+        try {
+            var res = await sb.from('profiles').select('id, email, full_name, role, created_at').order('created_at', { ascending: true });
+            if (res.error) throw res.error;
+            usersList = res.data || [];
+        } catch (e) {
+            tbody.innerHTML = '<tr><td colspan="4" class="p-4 text-center text-rose-600 font-bold">Kullanıcı listesi alınamadı: ' + window.escapeHtml(e.message || String(e)) + '</td></tr>';
+            return;
+        }
+        window.adminUsersCache = usersList;
         tbody.innerHTML = '';
-        var usersList = window.getLocalDirectory();
-        var overrides = window.getRoleOverrides();
+        var myId = window.currentUser && window.currentUser.id;
 
         usersList.forEach(function(u, idx) {
             var tr = document.createElement('tr');
             tr.className = "hover:bg-slate-50 transition";
             var emailClean = (u.email || '').trim();
-            var currentRole = overrides[emailClean.toLowerCase()] || u.role || 'sales';
+            var currentRole = u.role || 'sales';
             var dateStr = u.created_at ? new Date(u.created_at).toLocaleDateString('tr-TR') : '-';
-            var isAdminMaster = emailClean.toLowerCase() === 'admin96@admin.com';
-
-            var colorClasses = currentRole === 'admin'
-                ? 'bg-purple-50 text-purple-900 border-purple-300'
-                : (currentRole === 'logistics' ? 'bg-indigo-50 text-indigo-900 border-indigo-300' : 'bg-slate-50 text-slate-800 border-slate-300');
+            var isSelf = myId && u.id === myId;
 
             tr.innerHTML = '<td class="p-3 font-bold text-slate-900">' + window.escapeHtml(u.full_name || 'İsimsiz') + '</td>' +
                 '<td class="p-3 font-mono text-slate-600">' + window.escapeHtml(emailClean) + '</td>' +
                 '<td class="p-3 text-slate-500 font-mono">' + dateStr + '</td>' +
                 '<td class="p-3 text-center">' +
                     '<div class="inline-flex items-center gap-2">' +
-                        '<select id="roleSel_' + idx + '" onchange="window.updateUserRoleByIndex(' + idx + ', this.value)" class="p-1.5 border rounded-lg text-xs font-bold cursor-pointer transition ' + colorClasses + '">' +
+                        '<select id="roleSel_' + idx + '" ' + (isSelf ? 'disabled title="Kendi rolünüzü değiştiremezsiniz" ' : '') + 'onchange="window.updateUserRoleByIndex(' + idx + ', this.value)" class="p-1.5 border rounded-lg text-xs font-bold cursor-pointer transition ' + window.roleSelectClasses(currentRole) + '">' +
                             '<option value="sales" ' + (currentRole === 'sales' ? 'selected' : '') + '>Satış Ekibi</option>' +
                             '<option value="logistics" ' + (currentRole === 'logistics' ? 'selected' : '') + '>Lojistik & Saha</option>' +
                             '<option value="admin" ' + (currentRole === 'admin' ? 'selected' : '') + '>Yönetici (Admin)</option>' +
                         '</select>' +
                         '<span id="roleSavedBadge_' + idx + '" class="hidden text-[10px] font-black text-emerald-600 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full">✓ Kaydedildi</span>' +
                     '</div>' +
-                    (isAdminMaster ? '<span class="text-[9px] text-purple-600 block font-bold mt-0.5">(Ana Yönetici)</span>' : '') +
+                    (isSelf ? '<span class="text-[9px] text-purple-600 block font-bold mt-0.5">(Siz)</span>' : '') +
                 '</td>';
             tbody.appendChild(tr);
         });
     };
 
-    window.updateUserRoleByIndex = function(rowIdx, newRole) {
+    window.updateUserRoleByIndex = async function(rowIdx, newRole) {
         if (!window.currentUserProfile || window.currentUserProfile.role !== 'admin') {
             return alert("Yetkisiz işlem!");
         }
-        var usersList = window.getLocalDirectory();
-        var targetUser = usersList[rowIdx];
+        var targetUser = window.adminUsersCache[rowIdx];
         if (!targetUser) return;
-
-        var targetEmail = targetUser.email;
-        var targetId = targetUser.id;
-
-        window.setRoleOverride(targetEmail, newRole);
-        window.saveUserToLocalDirectory({ id: targetId, email: targetEmail, role: newRole }, false);
-
         var selEl = document.getElementById('roleSel_' + rowIdx);
-        if (selEl) {
-            var colorClasses = newRole === 'admin'
-                ? 'bg-purple-50 text-purple-900 border-purple-300'
-                : (newRole === 'logistics' ? 'bg-indigo-50 text-indigo-900 border-indigo-300' : 'bg-slate-50 text-slate-800 border-slate-300');
-            selEl.className = 'p-1.5 border rounded-lg text-xs font-bold cursor-pointer transition ' + colorClasses;
+        var bannerEl = document.getElementById('adminUsersStatusBanner');
+
+        var sb = window.getSupabase();
+        var res = await sb.from('profiles').update({ role: newRole }).eq('id', targetUser.id).select('id, role');
+        if (res.error || !res.data || !res.data.length) {
+            if (selEl) selEl.value = targetUser.role || 'sales';
+            var msg = res.error ? res.error.message : 'yetki reddedildi';
+            if (bannerEl) {
+                bannerEl.textContent = "✕ Rol kaydedilemedi: " + msg;
+                bannerEl.className = "mb-3 p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-bold text-center";
+            }
+            return;
         }
+        targetUser.role = newRole;
+
+        if (selEl) selEl.className = 'p-1.5 border rounded-lg text-xs font-bold cursor-pointer transition ' + window.roleSelectClasses(newRole);
 
         var badgeEl = document.getElementById('roleSavedBadge_' + rowIdx);
         if (badgeEl) {
@@ -2820,11 +2814,10 @@
             setTimeout(function() { badgeEl.classList.add('hidden'); }, 3500);
         }
 
-        var bannerEl = document.getElementById('adminUsersStatusBanner');
         if (bannerEl) {
             var roleNameTR = newRole === 'admin' ? 'Yönetici (Admin)' : (newRole === 'logistics' ? 'Lojistik & Saha' : 'Satış Ekibi');
-            bannerEl.textContent = "✓ " + targetEmail + " kullanıcısının yetkisi '" + roleNameTR + "' olarak kaydedildi.";
-            bannerEl.classList.remove('hidden');
+            bannerEl.textContent = "✓ " + targetUser.email + " kullanıcısının yetkisi '" + roleNameTR + "' olarak kaydedildi.";
+            bannerEl.className = "mb-3 p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold text-center";
         }
     };
 
@@ -2859,15 +2852,7 @@
 
     window.initWorkspace();
     window.runEngine();
-    try {
-        var savedSessionRaw = localStorage.getItem('elita_active_session');
-        if (savedSessionRaw) {
-            var savedSession = JSON.parse(savedSessionRaw);
-            if (savedSession && savedSession.email) {
-                window.enterApplication(savedSession);
-            }
-        }
-    } catch (e) {}
+    window.restoreSession();
 </script>
 </body>
 </html>
